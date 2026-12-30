@@ -4,7 +4,7 @@ A feeder is a power line that supplies customers. A protection relay watches its
 
 This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key that the finished VHDL has to match, sample for sample.
 
-**Status:** in progress. The Python model is complete. Three of the six VHDL blocks are written and tested in simulation. Nothing has run on a physical FPGA yet.
+**Status:** in progress. The Python model is complete. Four of the six VHDL blocks are written and tested in simulation. Nothing has run on a physical FPGA yet.
 
 ![Python model response to a permanent 1.46 A fault](docs/results.png)
 
@@ -29,8 +29,8 @@ flowchart LR
 | Offset removal | Subtracts 2048 so the samples swing above and below zero | Tested |
 | Sum of squares | Adds the squares of the last 32 samples, one 60 Hz cycle, using a running total | Tested |
 | Instant trip | Trips when the current stays above 1.7 A for 40 samples in a row | Tested |
-| Inverse-time trip | Trips faster for larger faults, following the IEC standard inverse curve | Next |
-| Recloser | Recloses after 1, 2 and 4 seconds, then locks out on the fourth trip | Planned |
+| Inverse-time trip | Trips faster for larger faults, following the IEC standard inverse curve | Tested |
+| Recloser | Recloses after 1, 2 and 4 seconds, then locks out on the fourth trip | Next |
 | Event FIFO | Stores each event with its sample number | Planned |
 
 ### Design choices
@@ -61,10 +61,15 @@ Each block has its own self-checking testbench.
 | `tb_offset_removal` | Five values, including the smallest and largest 12-bit inputs | Pass |
 | `tb_sum_of_squares` | All 47,040 samples against a direct 32-sample sum | Pass |
 | `tb_instant_trip` | A 2.0 A fault trips on its 63rd sample, a 1.46 A fault does not trip, and neither S exactly at the limit nor 39 samples above it is enough | Pass |
+| `tb_inverse_trip` | `samples.txt` trips on sample 2213, the same as the Python model. 0.8 A and 0.625 A faults take 2,900 and 6,017 samples, and a break in the fault resets the timer | Pass |
 
 ![Vivado waveform of the instant trip test](docs/instant_trip_wave.png)
 
 *Instant trip test in Vivado. `s` is the sum of squares. The 2.0 A fault trips at 15.3 µs and is then cleared. The 1.46 A fault from 17 to 29 µs does not trip. The last trip, at the right edge, is the 40th sample in a row just above the limit.*
+
+![Vivado waveform of the inverse-time trip test](docs/inverse_trip_wave.png)
+
+*Inverse-time trip test in Vivado. `bucket` is the trip timer, which trips when full. The first ramp is the 1.46 A fault and the slowest is 0.625 A. The fourth ramp is a 0.8 A fault that stops just before the timer fills, so it does not trip.*
 
 ## Files
 
@@ -72,7 +77,9 @@ Each block has its own self-checking testbench.
 |---|---|
 | `relay.py` | Python model of the full relay |
 | `tables.py` | Lookup tables for the trip curve |
-| `plot_results.py` | Draws the plot above |
+| `write_tables.py` | Writes the same tables as a VHDL package |
+| `relay_tables.vhd` | The generated VHDL package |
+| `plot_results.py` | Draws the results plot |
 | `samples.txt` | Generated 12-bit current samples, one per line |
 | `events.txt` | Expected events: sample number, then code |
 | `Relay/Relay.xpr` | Vivado project |
@@ -93,7 +100,7 @@ py plot_results.py
 **VHDL** (Vivado 2025.2):
 
 1. Open `Relay/Relay.xpr`.
-2. In `tb_sum_of_squares.vhd`, change the path to `samples.txt` to match your computer.
+2. In `tb_sum_of_squares.vhd` and `tb_inverse_trip.vhd`, change the path to `samples.txt` to match your computer.
 3. Under Simulation Sources, right-click a testbench and choose **Set as Top**.
 4. Click **Run Simulation**, then **Run Behavioral Simulation**.
 5. Type `run all` in the Tcl Console to finish the longer tests.
@@ -108,7 +115,7 @@ On Windows 11, Smart App Control can block the simulator that Vivado builds. If 
 
 ## Next steps
 
-1. Finish the remaining three VHDL blocks, each with a testbench.
+1. Finish the remaining two VHDL blocks, each with a testbench.
 2. Connect them and compare every event with `events.txt`.
 3. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
 4. Replay fault currents recorded from a 12 V model circuit.
