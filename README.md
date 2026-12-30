@@ -4,7 +4,7 @@ A feeder is a power line that supplies customers. A protection relay watches its
 
 This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key, and the VHDL matches it sample for sample.
 
-**Status:** the Python model and the VHDL relay are complete and match in simulation. Synthesis and timing at 100 MHz are next. Nothing has run on a physical FPGA yet.
+**Status:** the Python model and the VHDL relay are complete and match in simulation. The design meets timing at 100 MHz after implementation in Vivado. Nothing has run on a physical FPGA yet.
 
 ![Python model response to a permanent 1.46 A fault](docs/results.png)
 
@@ -71,6 +71,24 @@ The closed-loop testbench `tb_feeder_relay` plays all 47,040 samples into the VH
 | Trip 4 | 19413 | 19413 | 9.61 |
 | Lockout | 19413 | 19413 | 9.61 |
 
+## FPGA results
+
+Implemented in Vivado 2025.2 for the Zynq-7000 `xc7z010clg400-1` (Zybo Z7-10).
+
+| Result | Value |
+|---|---|
+| Clock | 100 MHz |
+| Worst setup slack | +0.297 ns |
+| Failing paths | 0 of 2,286 |
+| LUTs | 624 (3.5%) |
+| Flip-flops | 1,008 (2.9%) |
+| DSPs | 1 |
+| Block RAM tiles | 1 |
+
+![Vivado timing summary](docs/timing_summary.png)
+
+The slowest path is the constant multiplication in the inverse-time trip, which goes from the sum of squares to the trip table in one clock. Splitting it over two clocks would leave more slack. Input and output pin timing is not constrained, because the design has not been connected to a board.
+
 ## VHDL tests
 
 Each block has its own self-checking testbench.
@@ -106,6 +124,7 @@ Each block has its own self-checking testbench.
 | `Relay/Relay.xpr` | Vivado project |
 | `Relay/Relay.srcs/sources_1/new` | VHDL design files |
 | `Relay/Relay.srcs/sim_1/new` | VHDL testbenches |
+| `Relay/Relay.srcs/constrs_1/new` | 100 MHz clock constraint |
 
 Event codes: 1 = trip, 2 = breaker closes, 3 = lockout, 4 = healthy for 10 s.
 
@@ -132,13 +151,12 @@ On Windows 11, Smart App Control can block the simulator that Vivado builds. If 
 
 - The fault currents are generated in Python, not recorded from a real circuit.
 - The test signals are clean sine waves. Noise, decaying offset and harmonics still need to be tested.
-- Timing at 100 MHz has not been checked yet.
+- Input and output pin timing has not been constrained.
 
 ## Next steps
 
-1. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
-2. Test noise, decaying offset, harmonics and faults that clear.
-3. Replay fault currents recorded from a 12 V model circuit.
+1. Test noise, decaying offset, harmonics and faults that clear.
+2. Replay fault currents recorded from a 12 V model circuit.
 
 ---
 
