@@ -4,7 +4,7 @@ A feeder is a power line that supplies customers. A protection relay watches its
 
 This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key that the finished VHDL has to match, sample for sample.
 
-**Status:** in progress. The Python model is complete. Five of the six VHDL blocks are written and tested in simulation. Nothing has run on a physical FPGA yet.
+**Status:** in progress. The Python model is complete. All six VHDL blocks are written and tested in simulation. Connecting them into one relay is next. Nothing has run on a physical FPGA yet.
 
 ![Python model response to a permanent 1.46 A fault](docs/results.png)
 
@@ -31,7 +31,7 @@ flowchart LR
 | Instant trip | Trips when the current stays above 1.7 A for 40 samples in a row | Tested |
 | Inverse-time trip | Trips faster for larger faults, following the IEC standard inverse curve | Tested |
 | Recloser | Recloses after 1, 2 and 4 seconds, then locks out on the fourth trip | Tested |
-| Event FIFO | Stores each event with its sample number | Next |
+| Event FIFO | Stores each event with its sample number | Tested |
 
 ### Design choices
 
@@ -63,6 +63,7 @@ Each block has its own self-checking testbench.
 | `tb_instant_trip` | A 2.0 A fault trips on its 63rd sample, a 1.46 A fault does not trip, and neither S exactly at the limit nor 39 samples above it is enough | Pass |
 | `tb_inverse_trip` | `samples.txt` trips on sample 2213, the same as the Python model. 0.8 A and 0.625 A faults take 2,900 and 6,017 samples, and a break in the fault resets the timer | Pass |
 | `tb_recloser` | A permanent fault locks out on the fourth trip, a fault that clears returns to normal, and "healthy" means samples in a row. Uses shortened waits | Pass |
+| `tb_event_fifo` | Events come out in order, 20 events into 16 slots keeps the oldest and sets the overflow flag, and reading while writing is safe | Pass |
 
 ![Vivado waveform of the instant trip test](docs/instant_trip_wave.png)
 
@@ -116,10 +117,9 @@ On Windows 11, Smart App Control can block the simulator that Vivado builds. If 
 
 ## Next steps
 
-1. Finish the event FIFO, with a testbench.
-2. Connect them and compare every event with `events.txt`.
-3. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
-4. Replay fault currents recorded from a 12 V model circuit.
+1. Connect the blocks and compare every event with `events.txt`.
+2. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
+3. Replay fault currents recorded from a 12 V model circuit.
 
 ---
 
