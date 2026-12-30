@@ -4,7 +4,7 @@ A feeder is a power line that supplies customers. A protection relay watches its
 
 This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key, and the VHDL matches it sample for sample.
 
-**Status:** the Python model and the VHDL relay are complete and match in simulation. The design meets timing at 100 MHz after implementation in Vivado. Nothing has run on a physical FPGA yet.
+**Status:** complete in simulation. The VHDL matches the Python model on all 12 test cases, and the design meets timing at 100 MHz after implementation in Vivado. Nothing has run on a physical FPGA yet.
 
 ![Python model response to a permanent 1.46 A fault](docs/results.png)
 
@@ -71,6 +71,39 @@ The closed-loop testbench `tb_feeder_relay` plays all 47,040 samples into the VH
 | Trip 4 | 19413 | 19413 | 9.61 |
 | Lockout | 19413 | 19413 | 9.61 |
 
+### Twelve test cases
+
+`make_tests.py` generates each signal and its answer key. `tb_all_cases` plays all 12 into the VHDL and compares every event. All 39 events match on the same sample.
+
+| Case | Signal | Events | Result |
+|---|---|---|---|
+| 1 | Normal load for 10 s | 0 | No trip |
+| 2 | Sum of squares exactly at pickup | 0 | No trip |
+| 3 | One bad sample at full scale | 0 | No trip |
+| 4 | 0.80 A fault that stays | 8 | Four trips, then lockout |
+| 5 | 1.46 A fault that stays | 8 | Four trips, then lockout |
+| 6 | 2.00 A fault that stays | 8 | Four instant trips, then lockout |
+| 7 | 1.46 A fault with noise | 8 | Four trips, then lockout |
+| 8 | 1.46 A fault that clears, with noise | 3 | One trip, one reclose, back to normal after 10 s |
+| 9 | 1.46 A fault, 30 ms decaying offset | 1 | Inverse-time trip at 0.64 s |
+| 10 | 1.46 A fault, 50 ms decaying offset | 2 | Instant trip by mistake (see below) |
+| 11 | 0.48 A at 60 Hz plus 0.18 A at 180 Hz | 1 | Inverse-time trip at 27.2 s |
+| 12 | 0.48 A at 60 Hz alone | 0 | No trip |
+
+## Known limit: transient overreach
+
+A real fault current often starts shifted to one side and settles over a few cycles. That offset makes the RMS value too high for a short time. The instant trip needs 40 samples in a row above its limit. With a 30 ms offset, a 1.46 A fault stays above it for 39 samples, so it does not trip, but only by one sample. With a 50 ms offset it stays above for 72 samples, and the instant trip operates on a fault that should have been left to the inverse-time trip.
+
+![Offset study](docs/offset_fault.png)
+
+Possible fixes are a higher instant limit, a longer delay, or a filter that removes the offset. Each one trades some speed or sensitivity.
+
+## Harmonic study
+
+Some loads distort the current by adding multiples of 60 Hz. The relay measures true RMS, which includes them. Here the 60 Hz part is 0.480 A, below the 0.500 A pickup, but adding 0.180 A at 180 Hz brings the total to 0.513 A, so the timer starts. Cases 11 and 12 confirm this in the VHDL. The FFT runs in Python only and does not control the relay.
+
+![Harmonic study](docs/harmonics.png)
+
 ## FPGA results
 
 Implemented in Vivado 2025.2 for the Zynq-7000 `xc7z010clg400-1` (Zybo Z7-10).
@@ -119,6 +152,9 @@ Each block has its own self-checking testbench.
 | `write_tables.py` | Writes the same tables as a VHDL package |
 | `relay_tables.vhd` | The generated VHDL package |
 | `plot_results.py` | Draws the results plot |
+| `make_tests.py` | Makes the 12 test signals and their answer keys |
+| `signal_study.py` | Harmonic and offset studies |
+| `tests` | Samples and expected events for each case |
 | `samples.txt` | Generated 12-bit current samples, one per line |
 | `events.txt` | Expected events: sample number, then code |
 | `Relay/Relay.xpr` | Vivado project |
@@ -135,12 +171,14 @@ Event codes: 1 = trip, 2 = breaker closes, 3 = lockout, 4 = healthy for 10 s.
 ```
 py relay.py
 py plot_results.py
+py make_tests.py
+py signal_study.py
 ```
 
 **VHDL** (Vivado 2025.2):
 
 1. Open `Relay/Relay.xpr`.
-2. In `tb_sum_of_squares.vhd`, `tb_inverse_trip.vhd` and `tb_feeder_relay.vhd`, change the file paths to match your computer.
+2. In `tb_sum_of_squares.vhd`, `tb_inverse_trip.vhd`, `tb_feeder_relay.vhd` and `tb_all_cases.vhd`, change the file paths to match your computer.
 3. Under Simulation Sources, right-click a testbench and choose **Set as Top**.
 4. Click **Run Simulation**, then **Run Behavioral Simulation**.
 5. Type `run all` in the Tcl Console to finish the longer tests.
@@ -150,13 +188,13 @@ On Windows 11, Smart App Control can block the simulator that Vivado builds. If 
 ## Current limits
 
 - The fault currents are generated in Python, not recorded from a real circuit.
-- The test signals are clean sine waves. Noise, decaying offset and harmonics still need to be tested.
+- A long decaying offset can cause an instant trip by mistake, as described above.
+- Lockout is cleared only by a full reset. There is no separate operator reset input.
 - Input and output pin timing has not been constrained.
 
-## Next steps
+## Next step
 
-1. Test noise, decaying offset, harmonics and faults that clear.
-2. Replay fault currents recorded from a 12 V model circuit.
+Build a 12 V model circuit, record real fault currents, and play them through the same VHDL.
 
 ---
 
