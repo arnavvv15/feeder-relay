@@ -2,13 +2,17 @@
 
 A feeder is a power line that supplies customers. A protection relay watches its current, detects faults and opens a breaker. Many faults are brief, such as a branch touching a line, so the relay then tries closing the breaker again.
 
-This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key that the finished VHDL has to match, sample for sample.
+This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key, and the VHDL matches it sample for sample.
 
-**Status:** in progress. The Python model is complete. All six VHDL blocks are written and tested in simulation. Connecting them into one relay is next. Nothing has run on a physical FPGA yet.
+**Status:** the Python model and the VHDL relay are complete and match in simulation. Synthesis and timing at 100 MHz are next. Nothing has run on a physical FPGA yet.
 
 ![Python model response to a permanent 1.46 A fault](docs/results.png)
 
 *Python model with a generated 1.46 A fault. The relay trips, recloses after 1, 2 and 4 seconds, then locks out on the fourth trip.*
+
+![Vivado waveform of the full VHDL relay](docs/relay_wave.png)
+
+*The VHDL relay in Vivado with the same samples. `sample` is the current, `bucket` is the trip timer, and `state` is the recloser. When the relay opens the breaker, the testbench sends zero current. Simulation time is compressed: one second of samples takes 384 µs.*
 
 ## How it works
 
@@ -51,6 +55,21 @@ Trip times are counted from the start of the fault, without noise.
 | 2.00 A | Not used | 0.03 s | Instant trip |
 
 Settings: pickup 0.5 A, time multiplier 0.1, instant limit 1.7 A.
+
+## VHDL against the Python model
+
+The closed-loop testbench `tb_feeder_relay` plays all 47,040 samples into the VHDL and compares each logged event with `events.txt`. Every event happens on the same sample.
+
+| Event | Python | VHDL | Seconds after the fault |
+|---|---|---|---|
+| Trip 1 | 2213 | 2213 | 0.65 |
+| Breaker closes, try 1 | 4133 | 4133 | 1.65 |
+| Trip 2 | 5384 | 5384 | 2.30 |
+| Breaker closes, try 2 | 9224 | 9224 | 4.30 |
+| Trip 3 | 10478 | 10478 | 4.96 |
+| Breaker closes, try 3 | 18158 | 18158 | 8.96 |
+| Trip 4 | 19413 | 19413 | 9.61 |
+| Lockout | 19413 | 19413 | 9.61 |
 
 ## VHDL tests
 
@@ -102,7 +121,7 @@ py plot_results.py
 **VHDL** (Vivado 2025.2):
 
 1. Open `Relay/Relay.xpr`.
-2. In `tb_sum_of_squares.vhd` and `tb_inverse_trip.vhd`, change the path to `samples.txt` to match your computer.
+2. In `tb_sum_of_squares.vhd`, `tb_inverse_trip.vhd` and `tb_feeder_relay.vhd`, change the file paths to match your computer.
 3. Under Simulation Sources, right-click a testbench and choose **Set as Top**.
 4. Click **Run Simulation**, then **Run Behavioral Simulation**.
 5. Type `run all` in the Tcl Console to finish the longer tests.
@@ -117,8 +136,8 @@ On Windows 11, Smart App Control can block the simulator that Vivado builds. If 
 
 ## Next steps
 
-1. Connect the blocks and compare every event with `events.txt`.
-2. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
+1. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
+2. Test noise, decaying offset, harmonics and faults that clear.
 3. Replay fault currents recorded from a 12 V model circuit.
 
 ---
