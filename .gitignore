@@ -1,0 +1,13 @@
+relay/relay.cache/
+relay/relay.gen/
+relay/relay.hw/
+relay/relay.ip_user_files/
+relay/relay.runs/
+relay/relay.sim/
+.Xil/
+*.jou
+*.log
+*.pb
+*.wdb
+__pycache__/
+lesson*.py
