@@ -1,0 +1,113 @@
+# Feeder Protection Relay in VHDL
+
+A feeder is a power line that supplies customers. A protection relay watches its current, detects faults and opens a breaker. Many faults are brief, such as a branch touching a line, so the relay then tries closing the breaker again.
+
+This project builds that logic twice: first as a Python model, then in VHDL for a Zynq-7000 FPGA (Zybo Z7). The model's event list is the answer key that the finished VHDL has to match, sample for sample.
+
+**Status:** in progress. The Python model is complete. Two of the six VHDL blocks are written and tested in simulation. Nothing has run on a physical FPGA yet.
+
+![Python model response to a permanent 1.46 A fault](docs/results.png)
+
+*Python model with a generated 1.46 A fault. The relay trips, recloses after 1, 2 and 4 seconds, then locks out on the fourth trip.*
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Current samples] --> B[Offset removal]
+    B --> C[Sum of squares]
+    C --> D[Instant trip]
+    C --> E[Inverse-time trip]
+    D --> F[Recloser]
+    E --> F
+    F --> G[Event FIFO]
+    F --> H[Breaker]
+```
+
+| Block | What it does | VHDL |
+|---|---|---|
+| Offset removal | Subtracts 2048 so the samples swing above and below zero | Tested |
+| Sum of squares | Adds the squares of the last 32 samples, one 60 Hz cycle, using a running total | Tested |
+| Instant trip | Trips when the current stays above 1.7 A for 40 samples in a row | Next |
+| Inverse-time trip | Trips faster for larger faults, following the IEC standard inverse curve | Planned |
+| Recloser | Recloses after 1, 2 and 4 seconds, then locks out on the fourth trip | Planned |
+| Event FIFO | Stores each event with its sample number | Planned |
+
+### Design choices
+
+- **No square root.** RMS current normally needs one. The relay compares the sum of squares with a squared limit instead, which gives the same decision.
+- **No divider.** The trip curve is stored in two 256-entry lookup tables. A fine table covers the steep part of the curve just above pickup.
+- **Samples, not clock cycles.** Every timer counts samples at 1920 Hz, so simulation doesn't have to wait in real time.
+
+## Python model results
+
+Trip times are counted from the start of the fault, without noise.
+
+| Current | IEC curve | Model | Action |
+|---|---|---|---|
+| 0.26 A | No trip | No trip | Normal load |
+| 0.80 A | 1.48 s | 1.51 s | Inverse-time trip |
+| 1.46 A | 0.65 s | 0.65 s | Inverse-time trip |
+| 2.00 A | Not used | 0.03 s | Instant trip |
+
+Settings: pickup 0.5 A, time multiplier 0.1, instant limit 1.7 A.
+
+## VHDL tests
+
+Each block has its own self-checking testbench.
+
+| Testbench | What it checks | Result |
+|---|---|---|
+| `tb_offset_removal` | Five values, including the smallest and largest 12-bit inputs | Pass |
+| `tb_sum_of_squares` | All 47,040 samples against a direct 32-sample sum | Pass |
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `relay.py` | Python model of the full relay |
+| `tables.py` | Lookup tables for the trip curve |
+| `plot_results.py` | Draws the plot above |
+| `samples.txt` | Generated 12-bit current samples, one per line |
+| `events.txt` | Expected events: sample number, then code |
+| `Relay/Relay.xpr` | Vivado project |
+| `Relay/Relay.srcs/sources_1/new` | VHDL design files |
+| `Relay/Relay.srcs/sim_1/new` | VHDL testbenches |
+
+Event codes: 1 = trip, 2 = breaker closes, 3 = lockout, 4 = healthy for 10 s.
+
+## How to run it
+
+**Python model** (needs NumPy and Matplotlib):
+
+```
+py relay.py
+py plot_results.py
+```
+
+**VHDL** (Vivado 2025.2):
+
+1. Open `Relay/Relay.xpr`.
+2. In `tb_sum_of_squares.vhd`, change the path to `samples.txt` to match your computer.
+3. Under Simulation Sources, right-click a testbench and choose **Set as Top**.
+4. Click **Run Simulation**, then **Run Behavioral Simulation**.
+5. For `tb_sum_of_squares`, type `run all` in the Tcl Console.
+
+On Windows 11, Smart App Control can block the simulator that Vivado builds. If the simulate step fails with an empty log, check that first.
+
+## Current limits
+
+- The fault currents are generated in Python, not recorded from a real circuit.
+- The test signals are clean sine waves. Noise, decaying offset and harmonics still need to be tested.
+- Timing at 100 MHz has not been checked yet.
+
+## Next steps
+
+1. Finish the remaining four VHDL blocks, each with a testbench.
+2. Connect them and compare every event with `events.txt`.
+3. Synthesize for the Zynq-7000 and report timing and resource use at 100 MHz.
+4. Replay fault currents recorded from a 12 V model circuit.
+
+---
+
+Arnav Suri, Electrical Engineering, University of Alberta
